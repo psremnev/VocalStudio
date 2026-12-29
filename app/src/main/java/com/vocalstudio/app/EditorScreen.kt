@@ -6,7 +6,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -17,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
@@ -66,12 +64,15 @@ fun EditorScreen(
     var isPrepared by remember(take.fileName) { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
-    var exportFormat by remember { mutableStateOf("WAV") }
-    var formatMenuExpanded by remember { mutableStateOf(false) }
+    val mediaPlayer = remember(take.fileName) {
+        MediaPlayer().apply {
+            setOnCompletionListener {
+                isPlaying = false
+                playProgress = 0f
+            }
+        }
+    }
 
-    val mediaPlayer = remember(take.fileName) { MediaPlayer() }
-
-    // Безопасная остановка воспроизведения перед сохранением/удалением
     fun stopPlaybackSafely() {
         try {
             if (isPlaying || mediaPlayer.isPlaying) {
@@ -98,7 +99,7 @@ fun EditorScreen(
         while (isPlaying) {
             try {
                 if (mediaPlayer.isPlaying && mediaPlayer.duration > 0) {
-                    playProgress = mediaPlayer.currentPosition.toFloat() / mediaPlayer.duration
+                    playProgress = (mediaPlayer.currentPosition.toFloat() / mediaPlayer.duration).coerceIn(0f, 1f)
                 } else {
                     isPlaying = false
                 }
@@ -253,6 +254,9 @@ fun EditorScreen(
                                 mediaPlayer.prepare()
                                 isPrepared = true
                             }
+                            if (playProgress >= 0.98f) {
+                                playProgress = 0f
+                            }
                             mediaPlayer.seekTo((playProgress * mediaPlayer.duration).toInt())
                             mediaPlayer.start()
                             isPlaying = true
@@ -312,7 +316,7 @@ fun EditorScreen(
             }
         }
 
-        // Сохранение нового, экспорт WAV/M4A на телефон и удаление
+        // Сохранение нового, экспорт WAV на телефон и удаление
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -353,88 +357,33 @@ fun EditorScreen(
                 )
             }
 
-            // Выбор формата WAV / M4A + кнопка выгрузки
-            Row(
+            Button(
+                onClick = {
+                    stopPlaybackSafely()
+                    val ok = storage.exportToDeviceMusic(take.fileName, editName)
+                    Toast.makeText(
+                        context,
+                        if (ok) {
+                            if (isRu) "Выгружено в Music/VocalStudio" else "Exported to Music/VocalStudio"
+                        } else {
+                            if (isRu) "Ошибка экспорта" else "Export failed"
+                        },
+                        Toast.LENGTH_SHORT
+                    ).show()
+                },
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldMonitor.copy(alpha = 0.2f)),
+                border = BorderStroke(1.dp, EmeraldMonitor),
+                shape = RoundedCornerShape(10.dp)
             ) {
-                Box {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(CardElevated)
-                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
-                            .clickable { formatMenuExpanded = true }
-                            .padding(horizontal = 12.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = exportFormat,
-                            color = AmberAccent,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = null,
-                            tint = TextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    DropdownMenu(
-                        expanded = formatMenuExpanded,
-                        onDismissRequest = { formatMenuExpanded = false },
-                        modifier = Modifier.background(CardElevated)
-                    ) {
-                        listOf("WAV", "M4A").forEach { fmt ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (fmt == "WAV") "WAV (Без потерь)" else "M4A (AAC 256k)",
-                                        color = if (fmt == exportFormat) AmberAccent else TextPrimary
-                                    )
-                                },
-                                onClick = {
-                                    exportFormat = fmt
-                                    formatMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                Button(
-                    onClick = {
-                        stopPlaybackSafely()
-                        val ok = storage.exportToDeviceMusic(take.fileName, editName, exportFormat)
-                        Toast.makeText(
-                            context,
-                            if (ok) {
-                                if (isRu) "Выгружено ($exportFormat) в Music/VocalStudio"
-                                else "Exported ($exportFormat) to Music/VocalStudio"
-                            } else {
-                                if (isRu) "Ошибка экспорта" else "Export failed"
-                            },
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldMonitor.copy(alpha = 0.2f)),
-                    border = BorderStroke(1.dp, EmeraldMonitor),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, tint = EmeraldMonitor)
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = if (isRu) "Выгрузить на телефон" else "Export to Device",
-                        color = EmeraldMonitor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
+                Icon(Icons.Default.Download, contentDescription = null, tint = EmeraldMonitor)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = if (isRu) "Выгрузить WAV на телефон" else "Export WAV to Device",
+                    color = EmeraldMonitor,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             OutlinedButton(
