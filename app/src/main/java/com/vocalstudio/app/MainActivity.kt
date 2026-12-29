@@ -1,5 +1,7 @@
 package com.vocalstudio.app
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -117,11 +119,17 @@ fun VocalStudioApp() {
 
     LaunchedEffect(hasMicPermission, selectedDevice) {
         if (hasMicPermission) {
-            isEngineActive = NativeAudioBridge.startEngine(selectedDevice.id)
-            NativeAudioBridge.setInputGain(inputGain)
-            NativeAudioBridge.setMonitoring(isMonitoring)
-            NativeAudioBridge.setFxEnabled(activePresetId != null)
-            fxSettings.applyToNative()
+            delay(300) // Даём USB-драйверу Android завершить инициализацию
+            val started = withContext(Dispatchers.IO) {
+                NativeAudioBridge.startEngine(selectedDevice.id)
+            }
+            isEngineActive = started
+            if (started) {
+                NativeAudioBridge.setInputGain(inputGain)
+                NativeAudioBridge.setMonitoring(isMonitoring)
+                NativeAudioBridge.setFxEnabled(activePresetId != null)
+                fxSettings.applyToNative()
+            }
         } else {
             permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
