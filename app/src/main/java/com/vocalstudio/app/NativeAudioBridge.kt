@@ -16,10 +16,11 @@ object NativeAudioBridge {
 
     external fun updateDspParams(
         gateOn: Boolean, gateThreshDb: Float,
-        eqOn: Boolean, hpFreq: Float, airDb: Float,
+        eqOn: Boolean, hpFreq: Float, bodyDb: Float, airDb: Float,
         deEssOn: Boolean, deEssAmount: Float,
         compOn: Boolean, compThreshDb: Float, compRatio: Float, compMakeupDb: Float,
         satOn: Boolean, satDrive: Float,
+        doublerOn: Boolean, doublerMix: Float,
         delayOn: Boolean, delayMix: Float, delayMs: Float,
         reverbOn: Boolean, reverbMix: Float
     )
