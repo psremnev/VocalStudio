@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.vocalstudio.app"
+        applicationId = "com.vstudio.vocalrecorder"
         minSdk = 26
         targetSdk = 34
         versionCode = 1
