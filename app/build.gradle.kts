@@ -6,6 +6,7 @@ plugins {
 android {
     namespace = "com.vocalstudio.app"
     compileSdk = 34
+    ndkVersion = "26.1.10909125"
 
     defaultConfig {
         applicationId = "com.vstudio.vocalrecorder"
@@ -58,6 +59,7 @@ android {
 
     buildFeatures {
         compose = true
+        prefab = true
     }
 
     composeOptions {
