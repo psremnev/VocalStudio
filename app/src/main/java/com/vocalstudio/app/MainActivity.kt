@@ -70,7 +70,9 @@ fun VocalStudioApp() {
     }
 
     var inputDevices by remember { mutableStateOf(storage.getAvailableInputDevices()) }
-    var selectedDevice by remember { mutableStateOf(inputDevices.first()) }
+    var selectedDevice by remember {
+        mutableStateOf(inputDevices.lastOrNull { it.isExternal } ?: inputDevices.first())
+    }
     var isEngineActive by remember { mutableStateOf(false) }
     var isRecording by remember { mutableStateOf(false) }
     var recordingSec by remember { mutableFloatStateOf(0f) }
@@ -80,11 +82,25 @@ fun VocalStudioApp() {
     var peakDb by remember { mutableFloatStateOf(-60f) }
     var isCalibrating by remember { mutableStateOf(false) }
 
-    var activePresetId by remember { mutableStateOf<String?>("pop") }
-    var fxSettings by remember { mutableStateOf(DEFAULT_PRESETS.first().settings) }
+    // По умолчанию выбран "Original" — все эффекты выключены (false)
+    var activePresetId by remember { mutableStateOf<String?>("original") }
+    var fxSettings by remember { mutableStateOf(MAONO_PRESETS.first().settings) }
 
     var takes by remember { mutableStateOf(storage.loadAllTakes()) }
     var selectedTake by remember { mutableStateOf(takes.firstOrNull()) }
+
+    // Автоматическое обновление списка при подключении/отключении USB-микрофона
+    DisposableEffect(Unit) {
+        val callback = storage.registerDeviceListener { updatedList, newlySelected ->
+            inputDevices = updatedList
+            if (newlySelected != null && !isRecording) {
+                selectedDevice = newlySelected
+            }
+        }
+        onDispose {
+            storage.unregisterDeviceListener(callback)
+        }
+    }
 
     LaunchedEffect(hasMicPermission, selectedDevice) {
         if (hasMicPermission) {
@@ -256,7 +272,7 @@ fun VocalStudioApp() {
                         fxSettings = fxSettings,
                         onUpdateFx = { updated ->
                             fxSettings = updated
-                            if (activePresetId == null) {
+                            if (activePresetId == null || activePresetId == "original") {
                                 activePresetId = "custom"
                                 NativeAudioBridge.setFxEnabled(true)
                             }
