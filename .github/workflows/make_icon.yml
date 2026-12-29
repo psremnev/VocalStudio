@@ -7,15 +7,66 @@ jobs:
   icon:
     runs-on: ubuntu-latest
     steps:
-      - name: Generate PNG Icon
+      - name: Generate PNG Icon (Pure Python)
         run: |
-          convert -size 512x512 xc:"#121110" \
-            -fill none -stroke "#E04848" -strokewidth 18 -draw "circle 256,256 256,71" \
-            -fill "#E04848" -stroke none -draw "circle 256,256 256,106" \
-            -fill none -stroke "#F4EFEA" -strokewidth 22 -strokecap round -strokejoin round \
-            -draw "polyline 164,208 202,304 240,208" \
-            -draw "path 'M 342,222 C 332,208 314,205 298,205 C 280,205 268,216 268,231 C 268,263 342,257 342,289 C 342,306 327,315 305,315 C 287,315 273,309 265,297'" \
-            PNG24:icon_512.png
+          python3 - << 'EOF'
+          import zlib, struct, math
+
+          W, H = 512, 512
+          bg = (0x12, 0x11, 0x10)
+          red = (0xE0, 0x48, 0x48)
+          fg = (0xF4, 0xEF, 0xEA)
+
+          def dist_to_seg(px, py, x1, y1, x2, y2):
+              dx, dy = x2 - x1, y2 - y1
+              l2 = dx*dx + dy*dy
+              if l2 == 0:
+                  return math.hypot(px - x1, py - y1)
+              t = max(0.0, min(1.0, ((px - x1)*dx + (py - y1)*dy) / l2))
+              return math.hypot(px - (x1 + t*dx), py - (y1 + t*dy))
+
+          # Отрезки для букв V и S (толщина линии ~22px -> радиус кисти 11px)
+          segs = [
+              # Буква V
+              (164, 208, 202, 304), (202, 304, 240, 208),
+              # Буква S
+              (340, 220, 326, 208), (326, 208, 294, 208), (294, 208, 274, 222),
+              (274, 222, 274, 244), (274, 244, 294, 256), (294, 256, 324, 262),
+              (324, 262, 342, 276), (342, 276, 342, 296), (342, 296, 322, 308),
+              (322, 308, 288, 308), (288, 308, 270, 294)
+          ]
+
+          rows = []
+          cx, cy = 256.0, 256.0
+          for y in range(H):
+              row = bytearray([0])
+              for x in range(W):
+                  d = math.hypot(x - cx, y - cy)
+                  color = bg
+                  # Внешнее красное кольцо (радиус 176..194) и внутренний круг (<= 150)
+                  if (176.0 <= d <= 194.0) or (d <= 150.0):
+                      color = red
+                  # Буквы VS
+                  if d <= 145.0:
+                      for (x1, y1, x2, y2) in segs:
+                          if dist_to_seg(x, y, x1, y1, x2, y2) <= 11.0:
+                              color = fg
+                              break
+                  row.extend(color)
+              rows.append(bytes(row))
+
+          raw = b"".join(rows)
+          def chunk(tag, data):
+              return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+
+          png = b"\x89PNG\r\n\x1a\n"
+          png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
+          png += chunk(b"IDAT", zlib.compress(raw, 9))
+          png += chunk(b"IEND", b"")
+
+          with open("icon_512.png", "wb") as f:
+              f.write(png)
+          EOF
 
       - name: Upload Icon
         uses: actions/upload-artifact@v4
