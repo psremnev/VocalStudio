@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://android.com"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Внешнее кольцо кнопки записи -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#E04848"
+        android:strokeWidth="3.5"
+        android:pathData="M54,22 A32,32 0 1,1 53.99,22 Z" />
+
+    <!-- Центральный красный круг -->
+    <path
+        android:fillColor="#E04848"
+        android:pathData="M54,28 A26,26 0 1,1 53.99,28 Z" />
+
+    <!-- Буква V -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4EFEA"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M39,45 L45,63 L51,45" />
+
+    <!-- Буква S -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#F4EFEA"
+        android:strokeWidth="3.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M68,47.5 C66.5,45.5 63.5,45 61,45 C58,45 56,46.8 56,49.2 C56,54.5 68,53.5 68,58.8 C68,61.5 65.5,63 62,63 C59,63 56.8,62 55.5,60.2" />
+</vector>
