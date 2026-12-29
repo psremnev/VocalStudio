@@ -5,10 +5,6 @@ import android.content.Context
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
-import android.media.MediaCodec
-import android.media.MediaCodecInfo
-import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.os.Build
 import android.os.Environment
 import android.os.Handler
@@ -17,14 +13,96 @@ import android.provider.MediaStore
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 
+data class SavedAppState(
+    val isRu: Boolean,
+    val inputGain: Float,
+    val isMonitoring: Boolean,
+    val activePresetId: String?,
+    val fx: FxSettings
+)
+
 class AudioStorageManager(private val context: Context) {
+
+    private val prefs by lazy {
+        context.getSharedPreferences("vocal_studio_prefs", Context.MODE_PRIVATE)
+    }
 
     private val takesDir: File by lazy {
         File(context.filesDir, "takes").apply { if (!exists()) mkdirs() }
+    }
+
+    fun saveAppState(state: SavedAppState) {
+        prefs.edit().apply {
+            putBoolean("isRu", state.isRu)
+            putFloat("inputGain", state.inputGain)
+            putBoolean("isMonitoring", state.isMonitoring)
+            putString("activePresetId", state.activePresetId ?: "")
+
+            putBoolean("gateOn", state.fx.gateOn)
+            putFloat("gateThreshDb", state.fx.gateThreshDb)
+            putBoolean("eqOn", state.fx.eqOn)
+            putFloat("hpFreq", state.fx.hpFreq)
+            putFloat("bodyDb", state.fx.bodyDb)
+            putFloat("airDb", state.fx.airDb)
+            putBoolean("deEssOn", state.fx.deEssOn)
+            putFloat("deEssAmount", state.fx.deEssAmount)
+            putBoolean("compOn", state.fx.compOn)
+            putFloat("compThreshDb", state.fx.compThreshDb)
+            putFloat("compRatio", state.fx.compRatio)
+            putFloat("compMakeupDb", state.fx.compMakeupDb)
+            putBoolean("satOn", state.fx.satOn)
+            putFloat("satDrive", state.fx.satDrive)
+            putBoolean("doublerOn", state.fx.doublerOn)
+            putFloat("doublerMix", state.fx.doublerMix)
+            putBoolean("delayOn", state.fx.delayOn)
+            putFloat("delayMix", state.fx.delayMix)
+            putFloat("delayMs", state.fx.delayMs)
+            putBoolean("reverbOn", state.fx.reverbOn)
+            putFloat("reverbMix", state.fx.reverbMix)
+            apply()
+        }
+    }
+
+    fun loadAppState(): SavedAppState {
+        val presetStr = prefs.getString("activePresetId", "original")
+        val presetId = if (presetStr.isNullOrEmpty()) null else presetStr
+        val fx = FxSettings(
+            gateOn = prefs.getBoolean("gateOn", false),
+            gateThreshDb = prefs.getFloat("gateThreshDb", -45f),
+            eqOn = prefs.getBoolean("eqOn", false),
+            hpFreq = prefs.getFloat("hpFreq", 85f),
+            bodyDb = prefs.getFloat("bodyDb", 0f),
+            airDb = prefs.getFloat("airDb", 0f),
+            deEssOn = prefs.getBoolean("deEssOn", false),
+            deEssAmount = prefs.getFloat("deEssAmount", 0.4f),
+            compOn = prefs.getBoolean("compOn", false),
+            compThreshDb = prefs.getFloat("compThreshDb", -18f),
+            compRatio = prefs.getFloat("compRatio", 3.5f),
+            compMakeupDb = prefs.getFloat("compMakeupDb", 3.0f),
+            satOn = prefs.getBoolean("satOn", false),
+            satDrive = prefs.getFloat("satDrive", 0.25f),
+            doublerOn = prefs.getBoolean("doublerOn", false),
+            doublerMix = prefs.getFloat("doublerMix", 0.25f),
+            delayOn = prefs.getBoolean("delayOn", false),
+            delayMix = prefs.getFloat("delayMix", 0.18f),
+            delayMs = prefs.getFloat("delayMs", 260f),
+            reverbOn = prefs.getBoolean("reverbOn", false),
+            reverbMix = prefs.getFloat("reverbMix", 0.15f)
+        )
+        return SavedAppState(
+            isRu = prefs.getBoolean("isRu", true),
+            inputGain = prefs.getFloat("inputGain", 1.2f),
+            isMonitoring = prefs.getBoolean("isMonitoring", false),
+            activePresetId = presetId,
+            fx = fx
+        )
     }
 
     fun getAvailableInputDevices(): List<AudioInputDevice> {
@@ -38,44 +116,20 @@ class AudioStorageManager(private val context: Context) {
                 AudioDeviceInfo.TYPE_USB_DEVICE,
                 AudioDeviceInfo.TYPE_USB_HEADSET -> {
                     val label = dev.productName?.toString()?.takeIf { it.isNotBlank() } ?: "USB Mic"
-                    result.add(
-                        AudioInputDevice(
-                            id = dev.id,
-                            nameRu = "USB: $label",
-                            nameEn = "USB: $label",
-                            isExternal = true
-                        )
-                    )
+                    result.add(AudioInputDevice(dev.id, "USB: $label", "USB: $label", isExternal = true))
                 }
                 AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
                 AudioDeviceInfo.TYPE_BLE_HEADSET -> {
-                    result.add(
-                        AudioInputDevice(
-                            id = dev.id,
-                            nameRu = "Bluetooth-гарнитура",
-                            nameEn = "Bluetooth Headset",
-                            isExternal = true
-                        )
-                    )
+                    result.add(AudioInputDevice(dev.id, "Bluetooth-гарнитура", "Bluetooth Headset", isExternal = true))
                 }
                 AudioDeviceInfo.TYPE_WIRED_HEADSET -> {
-                    result.add(
-                        AudioInputDevice(
-                            id = dev.id,
-                            nameRu = "Проводная гарнитура",
-                            nameEn = "Wired Headset",
-                            isExternal = true
-                        )
-                    )
+                    result.add(AudioInputDevice(dev.id, "Проводная гарнитура", "Wired Headset", isExternal = true))
                 }
             }
         }
         return result.distinctBy { it.nameEn }
     }
 
-    /**
-     * Подписка на подключение/отключение USB и гарнитур в реальном времени
-     */
     fun registerDeviceListener(onDevicesChanged: (List<AudioInputDevice>, AudioInputDevice?) -> Unit): AudioDeviceCallback {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val callback = object : AudioDeviceCallback() {
@@ -102,11 +156,16 @@ class AudioStorageManager(private val context: Context) {
     }
 
     fun createTempTakeFile(): File {
-        val stamp = System.currentTimeMillis()
-        return File(takesDir, "Take_$stamp.wav")
+        val dateStr = SimpleDateFormat("dd-MM_HH-mm", Locale.getDefault()).format(Date())
+        var file = File(takesDir, "Take_$dateStr.wav")
+        var counter = 2
+        while (file.exists()) {
+            file = File(takesDir, "Take_${dateStr}_$counter.wav")
+            counter++
+        }
+        return file
     }
-
-    fun loadAllTakes(): List<TakeItem> {
+        fun loadAllTakes(): List<TakeItem> {
         val files = takesDir.listFiles { f -> f.extension.equals("wav", true) }
             ?.sortedByDescending { it.lastModified() }
             ?: return emptyList()
@@ -128,8 +187,9 @@ class AudioStorageManager(private val context: Context) {
         val file = File(takesDir, fileName)
         return file.exists() && file.delete()
     }
-        /**
-     * Обрезает WAV по краям и сохраняет как новый дубль (исходник не трогаем)
+
+    /**
+     * Обрезает WAV по краям и сохраняет как новый дубль
      */
     fun trimAndSaveNewWav(
         sourceFileName: String,
@@ -166,8 +226,10 @@ class AudioStorageManager(private val context: Context) {
             .ifEmpty { srcFile.nameWithoutExtension }
 
         var targetFile = File(takesDir, "$cleanName.wav")
-        if (targetFile.exists()) {
-            targetFile = File(takesDir, "${cleanName}_${System.currentTimeMillis() % 10000}.wav")
+        var counter = 2
+        while (targetFile.exists()) {
+            targetFile = File(takesDir, "${cleanName}_$counter.wav")
+            counter++
         }
 
         writePcm16Wav(targetFile, trimmed, 48000)
@@ -175,30 +237,18 @@ class AudioStorageManager(private val context: Context) {
     }
 
     /**
-     * Экспортирует дубль в папку Music/VocalStudio в формате WAV или M4A (AAC)
+     * Экспортирует дубль в папку Music/VocalStudio в формате WAV
      */
-    fun exportToDeviceMusic(fileName: String, customName: String, format: String): Boolean {
+    fun exportToDeviceMusic(fileName: String, customName: String): Boolean {
         val srcFile = File(takesDir, fileName)
         if (!srcFile.exists()) return false
 
         val cleanBase = customName.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .ifEmpty { srcFile.nameWithoutExtension }
 
-        val isM4a = format.equals("M4A", ignoreCase = true)
-        val ext = if (isM4a) "m4a" else "wav"
-        val mime = if (isM4a) "audio/mp4" else "audio/wav"
-
-        val fileToExport = if (isM4a) {
-            val tempM4a = File(context.cacheDir, "$cleanBase.m4a")
-            if (!encodeWavToM4a(srcFile, tempM4a)) return false
-            tempM4a
-        } else {
-            srcFile
-        }
-
         val values = ContentValues().apply {
-            put(MediaStore.Audio.Media.DISPLAY_NAME, "$cleanBase.$ext")
-            put(MediaStore.Audio.Media.MIME_TYPE, mime)
+            put(MediaStore.Audio.Media.DISPLAY_NAME, "$cleanBase.wav")
+            put(MediaStore.Audio.Media.MIME_TYPE, "audio/wav")
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 put(MediaStore.Audio.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MUSIC}/VocalStudio")
                 put(MediaStore.Audio.Media.IS_PENDING, 1)
@@ -210,94 +260,12 @@ class AudioStorageManager(private val context: Context) {
 
         return try {
             resolver.openOutputStream(uri)?.use { out ->
-                fileToExport.inputStream().use { input -> input.copyTo(out) }
+                srcFile.inputStream().use { input -> input.copyTo(out) }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 values.clear()
                 values.put(MediaStore.Audio.Media.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
-            }
-            if (isM4a) fileToExport.delete()
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    private fun encodeWavToM4a(wavFile: File, outM4a: File): Boolean {
-        return try {
-            val pcmBytes = wavFile.readBytes().let {
-                if (it.size > 44) it.copyOfRange(44, it.size) else return false
-            }
-            if (outM4a.exists()) outM4a.delete()
-
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 48000, 1).apply {
-                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
-                setInteger(MediaFormat.KEY_BIT_RATE, 256000)
-                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
-            }
-
-            val codec = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
-            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-            codec.start()
-
-            val muxer = MediaMuxer(outM4a.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            var trackIndex = -1
-            var muxerStarted = false
-            val bufferInfo = MediaCodec.BufferInfo()
-
-            var offset = 0
-            var inputDone = false
-            var outputDone = false
-            val bytesPerSample = 2
-
-            while (!outputDone) {
-                if (!inputDone) {
-                    val inIdx = codec.dequeueInputBuffer(10000)
-                    if (inIdx >= 0) {
-                        val inBuf = codec.getInputBuffer(inIdx)!!
-                        inBuf.clear()
-                        val remaining = pcmBytes.size - offset
-                        if (remaining > 0) {
-                            val chunk = min(inBuf.capacity(), remaining)
-                            inBuf.put(pcmBytes, offset, chunk)
-                            val ptsUs = (offset.toLong() / bytesPerSample) * 1_000_000L / 48000L
-                            codec.queueInputBuffer(inIdx, 0, chunk, ptsUs, 0)
-                            offset += chunk
-                        } else {
-                            codec.queueInputBuffer(inIdx, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            inputDone = true
-                        }
-                    }
-                }
-
-                val outIdx = codec.dequeueOutputBuffer(bufferInfo, 10000)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        trackIndex = muxer.addTrack(codec.outputFormat)
-                        muxer.start()
-                        muxerStarted = true
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = codec.getOutputBuffer(outIdx)!!
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && bufferInfo.size > 0 && muxerStarted) {
-                            outBuf.position(bufferInfo.offset)
-                            outBuf.limit(bufferInfo.offset + bufferInfo.size)
-                            muxer.writeSampleData(trackIndex, outBuf, bufferInfo)
-                        }
-                        codec.releaseOutputBuffer(outIdx, false)
-                        if ((bufferInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
-                        }
-                    }
-                }
-            }
-
-            codec.stop()
-            codec.release()
-            if (muxerStarted) {
-                muxer.stop()
-                muxer.release()
             }
             true
         } catch (e: Exception) {
