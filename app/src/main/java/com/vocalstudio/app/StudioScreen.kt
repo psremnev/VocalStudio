@@ -14,6 +14,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -46,6 +48,8 @@ fun StudioScreen(
     onUpdateFx: (FxSettings) -> Unit
 ) {
     var micMenuExpanded by remember { mutableStateOf(false) }
+    var eqExpanded by remember { mutableStateOf(false) }
+    var compExpanded by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -234,7 +238,7 @@ fun StudioScreen(
                         tint = if (isMonitoring) EmeraldMonitor else TextSecondary
                     )
                 }
-                Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.height(4.dp))
                 Text(
                     text = if (isRu) "Монитор" else "Monitor",
                     color = if (isMonitoring) EmeraldMonitor else TextSecondary,
@@ -244,7 +248,7 @@ fun StudioScreen(
 
             val mins = (recordingSec.toInt()) / 60
             val secs = (recordingSec.toInt()) % 60
-                       val tenths = ((recordingSec * 10).toInt()) % 10
+            val tenths = ((recordingSec * 10).toInt()) % 10
             Text(
                 text = String.format("%02d:%02d.%d", mins, secs, tenths),
                 color = if (isRecording) RecordRed else TextPrimary,
@@ -270,82 +274,3 @@ fun StudioScreen(
                 )
             }
         }
-
-        // Пресеты и эффекты
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(CardDark)
-                .border(1.dp, BorderSubtle, RoundedCornerShape(14.dp))
-                .padding(14.dp)
-        ) {
-            Text(
-                text = if (isRu) "ПРЕСЕТЫ ОБРАБОТКИ (НАЖМИТЕ ПОВТОРНО ДЛЯ ЧИСТОГО ЗВУКА)"
-                else "VOCAL PRESETS (TAP AGAIN FOR CLEAN BYPASS)",
-                color = TextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(10.dp))
-
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(DEFAULT_PRESETS) { preset ->
-                    val selected = activePresetId == preset.id
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (selected) AmberAccent else CardElevated)
-                            .border(
-                                1.dp,
-                                if (selected) AmberAccent else BorderSubtle,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable { onTogglePreset(preset) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Text(
-                            text = if (isRu) preset.nameRu else preset.nameEn,
-                            color = if (selected) BgDark else TextPrimary,
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            FxToggleRow("Noise Gate", fxSettings.gateOn) { onUpdateFx(fxSettings.copy(gateOn = it)) }
-            FxToggleRow(if (isRu) "EQ (Срез низов + Воздух)" else "EQ (High-Pass + Air)", fxSettings.eqOn) { onUpdateFx(fxSettings.copy(eqOn = it)) }
-            FxToggleRow("De-Esser", fxSettings.deEssOn) { onUpdateFx(fxSettings.copy(deEssOn = it)) }
-            FxToggleRow(if (isRu) "Компрессор (${fxSettings.compRatio}:1)" else "Compressor (${fxSettings.compRatio}:1)", fxSettings.compOn) { onUpdateFx(fxSettings.copy(compOn = it)) }
-            FxToggleRow("Warm Saturation", fxSettings.satOn) { onUpdateFx(fxSettings.copy(satOn = it)) }
-            FxToggleRow("Delay", fxSettings.delayOn) { onUpdateFx(fxSettings.copy(delayOn = it)) }
-            FxToggleRow("Reverb", fxSettings.reverbOn) { onUpdateFx(fxSettings.copy(reverbOn = it)) }
-        }
-    }
-}
-
-@Composable
-private fun FxToggleRow(title: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = title, color = TextPrimary, fontSize = 13.sp)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = BgDark,
-                checkedTrackColor = AmberAccent,
-                uncheckedThumbColor = TextSecondary,
-                uncheckedTrackColor = BgDark
-            )
-        )
-    }
-}
