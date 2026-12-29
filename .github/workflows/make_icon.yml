@@ -9,23 +9,13 @@ jobs:
     steps:
       - name: Generate PNG Icon
         run: |
-          python3 -c '
-          from PIL import Image, ImageDraw
-          size = 512
-          img = Image.new("RGB", (size, size), "#121110")
-          draw = ImageDraw.Draw(img)
-          c = size // 2
-          # Внешнее красное кольцо
-          draw.ellipse([c-185, c-185, c+185, c+185], outline="#E04848", width=18)
-          # Внутренний красный круг
-          draw.ellipse([c-150, c-150, c+150, c+150], fill="#E04848")
-          # Буква V
-          draw.line([(162, 208), (202, 304), (242, 208)], fill="#F4EFEA", width=22, joint="curve")
-          # Буква S
-          draw.arc([270, 205, 346, 260], 20, 270, fill="#F4EFEA", width=22)
-          draw.arc([270, 252, 346, 307], 200, 160, fill="#F4EFEA", width=22)
-          img.save("icon_512.png", "PNG")
-          '
+          convert -size 512x512 xc:"#121110" \
+            -fill none -stroke "#E04848" -strokewidth 18 -draw "circle 256,256 256,71" \
+            -fill "#E04848" -stroke none -draw "circle 256,256 256,106" \
+            -fill none -stroke "#F4EFEA" -strokewidth 22 -strokecap round -strokejoin round \
+            -draw "polyline 164,208 202,304 240,208" \
+            -draw "path 'M 342,222 C 332,208 314,205 298,205 C 280,205 268,216 268,231 C 268,263 342,257 342,289 C 342,306 327,315 305,315 C 287,315 273,309 265,297'" \
+            PNG24:icon_512.png
 
       - name: Upload Icon
         uses: actions/upload-artifact@v4
