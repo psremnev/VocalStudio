@@ -53,8 +53,9 @@ fun VocalStudioApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val storage = remember { AudioStorageManager(context) }
+    val initialSaved = remember { storage.loadAppState() }
 
-    var isRu by remember { mutableStateOf(true) }
+    var isRu by remember { mutableStateOf(initialSaved.isRu) }
     var activeTab by remember { mutableIntStateOf(0) }
     var hasMicPermission by remember {
         mutableStateOf(
@@ -77,17 +78,29 @@ fun VocalStudioApp() {
     var isRecording by remember { mutableStateOf(false) }
     var recordingSec by remember { mutableFloatStateOf(0f) }
 
-    var isMonitoring by remember { mutableStateOf(false) }
-    var inputGain by remember { mutableFloatStateOf(1.2f) }
+    var isMonitoring by remember { mutableStateOf(initialSaved.isMonitoring) }
+    var inputGain by remember { mutableFloatStateOf(initialSaved.inputGain) }
     var peakDb by remember { mutableFloatStateOf(-60f) }
     var isCalibrating by remember { mutableStateOf(false) }
 
-    // По умолчанию выбран "Original" — все эффекты выключены (false)
-    var activePresetId by remember { mutableStateOf<String?>("original") }
-    var fxSettings by remember { mutableStateOf(MAONO_PRESETS.first().settings) }
+    var activePresetId by remember { mutableStateOf(initialSaved.activePresetId) }
+    var fxSettings by remember { mutableStateOf(initialSaved.fx) }
 
     var takes by remember { mutableStateOf(storage.loadAllTakes()) }
     var selectedTake by remember { mutableStateOf(takes.firstOrNull()) }
+
+    // Автосохранение всех настроек при каждом изменении
+    LaunchedEffect(isRu, inputGain, isMonitoring, activePresetId, fxSettings) {
+        storage.saveAppState(
+            SavedAppState(
+                isRu = isRu,
+                inputGain = inputGain,
+                isMonitoring = isMonitoring,
+                activePresetId = activePresetId,
+                fx = fxSettings
+            )
+        )
+    }
 
     // Автоматическое обновление списка при подключении/отключении USB-микрофона
     DisposableEffect(Unit) {
@@ -106,6 +119,7 @@ fun VocalStudioApp() {
         if (hasMicPermission) {
             isEngineActive = NativeAudioBridge.startEngine(selectedDevice.id)
             NativeAudioBridge.setInputGain(inputGain)
+            NativeAudioBridge.setMonitoring(isMonitoring)
             NativeAudioBridge.setFxEnabled(activePresetId != null)
             fxSettings.applyToNative()
         } else {
@@ -324,6 +338,8 @@ fun TakesListScreen(
     onOpenInEditor: (TakeItem) -> Unit,
     onTakesChanged: () -> Unit
 ) {
+    var takeToDelete by remember { mutableStateOf<TakeItem?>(null) }
+
     if (takes.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Text(
@@ -380,10 +396,7 @@ fun TakesListScreen(
                         )
                     }
 
-                    IconButton(onClick = {
-                        storage.deleteTake(take.fileName)
-                        onTakesChanged()
-                    }) {
+                    IconButton(onClick = { takeToDelete = take }) {
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = null,
@@ -393,5 +406,39 @@ fun TakesListScreen(
                 }
             }
         }
+    }
+
+    takeToDelete?.let { target ->
+        AlertDialog(
+            onDismissRequest = { takeToDelete = null },
+            containerColor = CardDark,
+            title = {
+                Text(
+                    text = if (isRu) "Удалить запись?" else "Delete take?",
+                    color = TextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = if (isRu) "Удалить «${target.displayName}» без возможности восстановления?"
+                    else "Permanently delete \"${target.displayName}\"?",
+                    color = TextSecondary
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    storage.deleteTake(target.fileName)
+                    takeToDelete = null
+                    onTakesChanged()
+                }) {
+                    Text(if (isRu) "Удалить" else "Delete", color = RecordRed)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { takeToDelete = null }) {
+                    Text(if (isRu) "Отмена" else "Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }
