@@ -6,6 +6,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -16,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.*
@@ -61,9 +63,27 @@ fun EditorScreen(
     val fadeOutMs = 80
     var playProgress by remember(take.fileName) { mutableFloatStateOf(0f) }
     var isPlaying by remember { mutableStateOf(false) }
+    var isPrepared by remember(take.fileName) { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
 
+    var exportFormat by remember { mutableStateOf("WAV") }
+    var formatMenuExpanded by remember { mutableStateOf(false) }
+
     val mediaPlayer = remember(take.fileName) { MediaPlayer() }
+
+    // Безопасная остановка воспроизведения перед сохранением/удалением
+    fun stopPlaybackSafely() {
+        try {
+            if (isPlaying || mediaPlayer.isPlaying) {
+                mediaPlayer.stop()
+            }
+            mediaPlayer.reset()
+        } catch (_: Exception) {
+        } finally {
+            isPlaying = false
+            isPrepared = false
+        }
+    }
 
     DisposableEffect(take.fileName) {
         onDispose {
@@ -76,9 +96,13 @@ fun EditorScreen(
 
     LaunchedEffect(isPlaying) {
         while (isPlaying) {
-            if (mediaPlayer.isPlaying && mediaPlayer.duration > 0) {
-                playProgress = mediaPlayer.currentPosition.toFloat() / mediaPlayer.duration
-            } else {
+            try {
+                if (mediaPlayer.isPlaying && mediaPlayer.duration > 0) {
+                    playProgress = mediaPlayer.currentPosition.toFloat() / mediaPlayer.duration
+                } else {
+                    isPlaying = false
+                }
+            } catch (_: Exception) {
                 isPlaying = false
             }
             delay(40)
@@ -91,7 +115,7 @@ fun EditorScreen(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Переименование
+        // Переименование дубля
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -126,7 +150,7 @@ fun EditorScreen(
             )
         }
 
-        // Интерактивная звуковая волна (Waveform)
+        // Интерактивная звуковая волна
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -163,8 +187,10 @@ fun EditorScreen(
                         detectTapGestures { offset ->
                             val ratio = (offset.x / size.width).coerceIn(0f, 1f)
                             playProgress = ratio
-                            if (mediaPlayer.duration > 0) {
-                                mediaPlayer.seekTo((ratio * mediaPlayer.duration).toInt())
+                            if (isPrepared && mediaPlayer.duration > 0) {
+                                try {
+                                    mediaPlayer.seekTo((ratio * mediaPlayer.duration).toInt())
+                                } catch (_: Exception) {}
                             }
                         }
                     }
@@ -172,8 +198,10 @@ fun EditorScreen(
                         detectHorizontalDragGestures { change, _ ->
                             val ratio = (change.position.x / size.width).coerceIn(0f, 1f)
                             playProgress = ratio
-                            if (mediaPlayer.duration > 0) {
-                                mediaPlayer.seekTo((ratio * mediaPlayer.duration).toInt())
+                            if (isPrepared && mediaPlayer.duration > 0) {
+                                try {
+                                    mediaPlayer.seekTo((ratio * mediaPlayer.duration).toInt())
+                                } catch (_: Exception) {}
                             }
                         }
                     }
@@ -208,23 +236,29 @@ fun EditorScreen(
                     )
                 }
             }
-
-            Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(12.dp))
 
             Button(
                 onClick = {
                     if (isPlaying) {
-                        mediaPlayer.pause()
+                        try {
+                            mediaPlayer.pause()
+                        } catch (_: Exception) {}
                         isPlaying = false
                     } else {
                         try {
-                            mediaPlayer.reset()
-                            mediaPlayer.setDataSource(storage.getTakeFile(take.fileName).absolutePath)
-                            mediaPlayer.prepare()
+                            if (!isPrepared) {
+                                mediaPlayer.reset()
+                                mediaPlayer.setDataSource(storage.getTakeFile(take.fileName).absolutePath)
+                                mediaPlayer.prepare()
+                                isPrepared = true
+                            }
                             mediaPlayer.seekTo((playProgress * mediaPlayer.duration).toInt())
                             mediaPlayer.start()
                             isPlaying = true
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                            stopPlaybackSafely()
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
@@ -245,7 +279,7 @@ fun EditorScreen(
             }
         }
 
-                // Обрезка по краям
+        // Обрезка по краям (Trim + Fade)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -278,7 +312,7 @@ fun EditorScreen(
             }
         }
 
-        // Сохранение, выгрузка на телефон и удаление
+        // Сохранение нового, экспорт WAV/M4A на телефон и удаление
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -288,81 +322,119 @@ fun EditorScreen(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        val savedName = storage.trimAndSaveWav(
-                            take.fileName, editName, trimRange.start, trimRange.endInclusive,
-                            fadeInMs, fadeOutMs, overwrite = false
-                        )
-                        val updated = storage.loadAllTakes()
-                        onTakesUpdated(updated, updated.find { it.fileName == savedName } ?: updated.firstOrNull())
-                        Toast.makeText(
-                            context,
-                            if (isRu) "Сохранено как новый дубль" else "Saved as new take",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = CardElevated),
-                    border = BorderStroke(1.dp, AmberAccent),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(if (isRu) "Сохранить новый" else "Save New", color = AmberAccent, fontSize = 12.sp)
-                }
-
-                Button(
-                    onClick = {
-                        val savedName = storage.trimAndSaveWav(
-                            take.fileName, editName, trimRange.start, trimRange.endInclusive,
-                            fadeInMs, fadeOutMs, overwrite = true
-                        )
-                        val updated = storage.loadAllTakes()
-                        onTakesUpdated(updated, updated.find { it.fileName == savedName } ?: updated.firstOrNull())
-                        Toast.makeText(
-                            context,
-                            if (isRu) "Дубль обновлён" else "Take overwritten",
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = AmberAccent),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text(
-                        text = if (isRu) "Перезаписать" else "Overwrite",
-                        color = BgDark,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
             Button(
                 onClick = {
-                    val ok = storage.exportToDeviceMusic(take.fileName, editName)
+                    stopPlaybackSafely()
+                    val savedName = storage.trimAndSaveNewWav(
+                        sourceFileName = take.fileName,
+                        newDisplayName = editName,
+                        startRatio = trimRange.start,
+                        endRatio = trimRange.endInclusive,
+                        fadeInMs = fadeInMs,
+                        fadeOutMs = fadeOutMs
+                    )
+                    val updated = storage.loadAllTakes()
+                    onTakesUpdated(updated, updated.find { it.fileName == savedName } ?: updated.firstOrNull())
                     Toast.makeText(
                         context,
-                        if (ok) {
-                            if (isRu) "Выгружено в Music/VocalStudio" else "Exported to Music/VocalStudio"
-                        } else {
-                            if (isRu) "Ошибка экспорта" else "Export failed"
-                        },
+                        if (isRu) "Сохранено как новый дубль" else "Saved as new take",
                         Toast.LENGTH_SHORT
                     ).show()
                 },
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.buttonColors(containerColor = EmeraldMonitor.copy(alpha = 0.2f)),
-                border = BorderStroke(1.dp, EmeraldMonitor),
+                colors = ButtonDefaults.buttonColors(containerColor = AmberAccent),
                 shape = RoundedCornerShape(10.dp)
             ) {
-                Icon(Icons.Default.Download, contentDescription = null, tint = EmeraldMonitor)
-                Spacer(Modifier.width(6.dp))
                 Text(
-                    text = if (isRu) "Выгрузить WAV на телефон" else "Export WAV to Device",
-                    color = EmeraldMonitor,
-                    fontWeight = FontWeight.SemiBold
+                    text = if (isRu) "Сохранить как новый дубль" else "Save as New Take",
+                    color = BgDark,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
                 )
+            }
+
+            // Выбор формата WAV / M4A + кнопка выгрузки
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CardElevated)
+                            .border(1.dp, BorderSubtle, RoundedCornerShape(10.dp))
+                            .clickable { formatMenuExpanded = true }
+                            .padding(horizontal = 12.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = exportFormat,
+                            color = AmberAccent,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = TextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    DropdownMenu(
+                        expanded = formatMenuExpanded,
+                        onDismissRequest = { formatMenuExpanded = false },
+                        modifier = Modifier.background(CardElevated)
+                    ) {
+                        listOf("WAV", "M4A").forEach { fmt ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (fmt == "WAV") "WAV (Без потерь)" else "M4A (AAC 256k)",
+                                        color = if (fmt == exportFormat) AmberAccent else TextPrimary
+                                    )
+                                },
+                                onClick = {
+                                    exportFormat = fmt
+                                    formatMenuExpanded = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        stopPlaybackSafely()
+                        val ok = storage.exportToDeviceMusic(take.fileName, editName, exportFormat)
+                        Toast.makeText(
+                            context,
+                            if (ok) {
+                                if (isRu) "Выгружено ($exportFormat) в Music/VocalStudio"
+                                else "Exported ($exportFormat) to Music/VocalStudio"
+                            } else {
+                                if (isRu) "Ошибка экспорта" else "Export failed"
+                            },
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldMonitor.copy(alpha = 0.2f)),
+                    border = BorderStroke(1.dp, EmeraldMonitor),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Icon(Icons.Default.Download, contentDescription = null, tint = EmeraldMonitor)
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (isRu) "Выгрузить на телефон" else "Export to Device",
+                        color = EmeraldMonitor,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             OutlinedButton(
@@ -392,6 +464,7 @@ fun EditorScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
+                    stopPlaybackSafely()
                     storage.deleteTake(take.fileName)
                     showDeleteConfirm = false
                     onDeleted()
