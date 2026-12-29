@@ -284,8 +284,8 @@ fun StudioScreen(
                 .padding(14.dp)
         ) {
             Text(
-                text = if (isRu) "ПРЕСЕТЫ MAONO (НАЖМИТЕ ПОВТОРНО ДЛЯ ЧИСТОГО ЗВУКА)"
-                else "MAONO PRESETS (TAP AGAIN FOR CLEAN BYPASS)",
+                text = if (isRu) "ПРЕСЕТЫ ОБРАБОТКИ (НАЖМИТЕ ПОВТОРНО ДЛЯ ЧИСТОГО ЗВУКА)"
+                else "VOCAL PRESETS (TAP AGAIN FOR CLEAN BYPASS)",
                 color = TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold
