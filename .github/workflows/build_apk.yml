@@ -5,50 +5,111 @@ on:
   release:
     types: [published]
 
-jobs:
-  build:
-    runs-on: ubuntu-latest
+env:
+  OBS_VERSION: "30.2.3"
+  OBS_DEPS_VERSION: "2024-03-19"
 
+jobs:
+  build-windows:
+    runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          java-version: '17'
-          distribution: 'temurin'
+      - name: Setup CMake
+        uses: lukka/get-cmake@latest
 
-      - name: Accept Android Licenses & Install NDK/CMake
-        run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
-          $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
-
-      - name: Decode Keystore
+      - name: Download OBS Dependencies & SDK
         env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
         run: |
-          echo "$KEYSTORE_BASE64" | base64 -d > $RUNNER_TEMP/release.jks
+          New-Item -ItemType Directory -Force -Path deps
 
-      - name: Build Signed Release APK & AAB
-        env:
-          KEYSTORE_FILE: ${{ runner.temp }}/release.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          gh release download $env:OBS_DEPS_VERSION `
+            --repo obsproject/obs-deps `
+            --pattern "windows-deps-$($env:OBS_DEPS_VERSION)-x64.zip" `
+            --pattern "windows-deps-qt6-$($env:OBS_DEPS_VERSION)-x64.zip" `
+            --dir deps
+
+          gh release download $env:OBS_VERSION `
+            --repo obsproject/obs-studio `
+            --pattern "OBS-Studio-$($env:OBS_VERSION)-Windows.zip" `
+            --dir deps
+
+          gh release download $env:OBS_VERSION `
+            --repo obsproject/obs-studio `
+            --archive zip `
+            --dir deps
+
+          Expand-Archive -Path "deps/windows-deps-$($env:OBS_DEPS_VERSION)-x64.zip" -DestinationPath "deps/sdk" -Force
+          Expand-Archive -Path "deps/windows-deps-qt6-$($env:OBS_DEPS_VERSION)-x64.zip" -DestinationPath "deps/sdk" -Force
+          Expand-Archive -Path "deps/OBS-Studio-$($env:OBS_VERSION)-Windows.zip" -DestinationPath "deps/obs-bin" -Force
+          Expand-Archive -Path "deps/obs-studio-$($env:OBS_VERSION).zip" -DestinationPath "deps/obs-src" -Force
+
+      - name: Build OBS Import Libraries
+        shell: pwsh
         run: |
-          gradle wrapper --gradle-version 8.9
-          chmod +x ./gradlew
-          ./gradlew assembleRelease bundleRelease
+          $obsSrc = (Get-ChildItem "deps/obs-src" | Select-Object -First 1).FullName
+          $binDir = "$PWD/deps/obs-bin/bin/64bit"
+          New-Item -ItemType Directory -Force -Path deps/obs-lib/include
+          New-Item -ItemType Directory -Force -Path deps/obs-lib/lib
 
-      - name: Upload Release Artifacts
+          Copy-Item "$obsSrc/libobs/*.h" -Destination "deps/obs-lib/include/" -Recurse -Force
+          Copy-Item "$obsSrc/libobs/util" -Destination "deps/obs-lib/include/" -Recurse -Force
+          Copy-Item "$obsSrc/libobs/graphics" -Destination "deps/obs-lib/include/" -Recurse -Force
+          Copy-Item "$obsSrc/libobs/media-io" -Destination "deps/obs-lib/include/" -Recurse -Force
+          Copy-Item "$obsSrc/libobs/callback" -Destination "deps/obs-lib/include/" -Recurse -Force
+          Copy-Item "$obsSrc/UI/obs-frontend-api/obs-frontend-api.h" -Destination "deps/obs-lib/include/" -Force
+
+          @"
+          #pragma once
+          #define OBS_VERSION "$($env:OBS_VERSION)"
+          #define OBS_DATA_PATH "../../data"
+          #define OBS_INSTALL_PREFIX ""
+          #define OBS_PLUGIN_DESTINATION "obs-plugins/64bit"
+          #define OBS_RELATIVE_PREFIX "../../"
+          #define OBS_RELEASE_CANDIDATE 0
+          #define OBS_BETA 0
+          "@ | Out-File -Encoding ASCII "deps/obs-lib/include/obsconfig.h"
+
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x64\dumpbin.exe" | Select-Object -First 1
+          $libTool = Get-ChildItem "$vsPath\VC\Tools\MSVC\*\bin\Hostx64\x64\lib.exe" | Select-Object -First 1
+
+          foreach ($dll in @("obs", "obs-frontend-api")) {
+              $exports = & $dumpbin.FullName /EXPORTS "$binDir\$dll.dll"
+              $defLines = @("LIBRARY $dll", "EXPORTS")
+              foreach ($line in $exports) {
+                  if ($line -match '^\s*\d+\s+[0-9A-Fa-f]+\s+[0-9A-Fa-f]+\s+([^\s=]+)') {
+                      $defLines += "  $($Matches[1])"
+                  }
+              }
+              $defLines | Out-File -Encoding ASCII "deps/obs-lib/lib/$dll.def"
+              & $libTool.FullName /def:"deps/obs-lib/lib/$dll.def" /out:"deps/obs-lib/lib/$dll.lib" /machine:x64
+          }
+
+      - name: Configure & Build Plugin
+        shell: pwsh
+        run: |
+          cmake -B build -A x64 `
+            -DCMAKE_PREFIX_PATH="$PWD/deps/sdk" `
+            -DOBS_INCLUDE_DIR="$PWD/deps/obs-lib/include" `
+            -DOBS_LIB_DIR="$PWD/deps/obs-lib/lib"
+          cmake --build build --config Release
+
+      - name: Package Plugin Archive
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path package/obs-plugins/64bit
+          Copy-Item "build/Release/vocal-studio-obs.dll" -Destination "package/obs-plugins/64bit/"
+
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: VocalStudio-Release-v1.0.0
-          path: |
-            app/build/outputs/apk/release/app-release.apk
-            app/build/outputs/bundle/release/app-release.aab
-            
+          name: vocal-studio-obs-Windows-x64
+          path: package/
+
       - name: Attach ZIP to GitHub Release
         if: github.event_name == 'release'
         env:
