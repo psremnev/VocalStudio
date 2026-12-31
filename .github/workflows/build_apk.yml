@@ -1,7 +1,9 @@
-name: Build Vocal Studio Release
+name: Build vocal-studio-obs (Windows)
 
 on:
   workflow_dispatch:
+  release:
+    types: [published]
 
 jobs:
   build:
@@ -46,3 +48,12 @@ jobs:
           path: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/bundle/release/app-release.aab
+            
+      - name: Attach ZIP to GitHub Release
+        if: github.event_name == 'release'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "package/*" -DestinationPath "vocal-studio-obs-Windows-x64.zip" -Force
+          gh release upload ${{ github.event.release.tag_name }} "vocal-studio-obs-Windows-x64.zip" --clobber
