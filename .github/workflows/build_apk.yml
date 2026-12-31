@@ -4,11 +4,14 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+    # Можно заменить на теги (например, tags: [ 'v*' ]), чтобы релиз создавался только при пуше тега версии
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -46,5 +49,14 @@ jobs:
         with:
           name: VocalStudio-Release-v1.0.0
           path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/bundle/release/app-release.aab
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0-${{ github.run_number }}
+          name: Vocal Studio v1.0.0 (build ${{ github.run_number }})
+          files: |
             app/build/outputs/apk/release/app-release.apk
             app/build/outputs/bundle/release/app-release.aab
