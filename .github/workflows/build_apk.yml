@@ -2,6 +2,8 @@ name: Build Vocal Studio Release
 
 on:
   workflow_dispatch:
+  push:
+    branches: [ main ]
 
 jobs:
   build:
